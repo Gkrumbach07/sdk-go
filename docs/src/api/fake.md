@@ -101,7 +101,7 @@ additive concrete-client accessors such as `SandboxTemplates()`:
 | `SandboxUpdates()` | `SandboxUpdatesInterface` | [Returns Unimplemented](sandbox-updates.md) |
 | `SandboxTemplates()` | `SandboxTemplateInterface` | Full CRUD |
 | `Providers()` | `ProviderInterface` | Full CRUD, Ensure |
-| `Secrets()` | `SecretInterface` | Filtered metadata listing and partial updates with optimistic concurrency |
+| `Secrets()` | `SecretInterface` | Create, Get, filtered List, Update and Delete with version checks; Create checks and normalizes refresh endpoints as the gateway does; Delete never refuses a referenced secret, since the fake does not track refresh references |
 | `Workspaces()` | `WorkspaceInterface` | Full CRUD, Members |
 | `Health()` | `HealthInterface` | Configurable result |
 | `Policy()` | `PolicyInterface` | List, GetStatus (draft ops return Unimplemented) |
