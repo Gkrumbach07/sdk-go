@@ -49,6 +49,7 @@ func (s *secretClient) Delete(ctx context.Context, workspace, name string, opts 
 		WorkspaceScope: namedWorkspaceScope(workspace),
 		Name:           name,
 		AllowMissing:   allowMissing(opts),
+		RequestId:      deleteRequestID(opts),
 	})
 	if err != nil {
 		return nil, converter.FromGRPCError(err)

@@ -32,6 +32,7 @@ type SecretInterface interface {
 	ListAll(ctx context.Context, workspace string, opts ...ListOptions) ([]*Secret, error)
 	Update(ctx context.Context, workspace, name string, update *SecretUpdate) (*Secret, error)
 	// Delete removes a secret. The gateway refuses it while a provider
-	// refresh still references the secret.
+	// refresh still references the secret. DeleteOptions.RequestID makes a
+	// retried delete idempotent.
 	Delete(ctx context.Context, workspace, name string, opts ...DeleteOptions) (*DeletionResult, error)
 }

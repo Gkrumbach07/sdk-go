@@ -151,10 +151,25 @@ func TestSecretCreateRevealOnlySendsNoRefreshUse(t *testing.T) {
 func TestSecretCreateRejectsNil(t *testing.T) {
 	client := setupSecretLifecycleTest(t, &mockSecretLifecycleServer{})
 
-	_, err := client.Create(context.Background(), "default", nil)
+	result, err := client.Create(context.Background(), "default", nil)
 
 	require.Error(t, err)
+	assert.Nil(t, result)
 	assert.True(t, IsInvalidArgument(err))
+}
+
+func TestSecretCreateAlreadyExists(t *testing.T) {
+	mock := &mockSecretLifecycleServer{err: status.Error(codes.AlreadyExists, "secret already exists")}
+	client := setupSecretLifecycleTest(t, mock)
+
+	result, err := client.Create(context.Background(), "default", &SecretCreate{Name: "oauth-client", Value: "v"})
+
+	require.Error(t, err)
+	assert.Nil(t, result)
+	assert.True(t, IsAlreadyExists(err))
+	var statusErr *StatusError
+	require.ErrorAs(t, err, &statusErr)
+	assert.Equal(t, "secret already exists", statusErr.Message)
 }
 
 func TestSecretGet(t *testing.T) {
@@ -195,6 +210,7 @@ func TestSecretDelete(t *testing.T) {
 	assert.Equal(t, "team-a", mock.del.GetWorkspaceScope().GetWorkspace())
 	assert.Equal(t, "oauth-client", mock.del.GetName())
 	assert.False(t, mock.del.GetAllowMissing())
+	assert.Empty(t, mock.del.GetRequestId())
 }
 
 func TestSecretDeleteAllowMissing(t *testing.T) {
@@ -208,6 +224,20 @@ func TestSecretDeleteAllowMissing(t *testing.T) {
 	mock.mu.Lock()
 	defer mock.mu.Unlock()
 	assert.True(t, mock.del.GetAllowMissing())
+}
+
+func TestSecretDeleteSendsRequestID(t *testing.T) {
+	mock := &mockSecretLifecycleServer{outcome: pb.DeletionOutcome_DELETION_OUTCOME_COMPLETED}
+	client := setupSecretLifecycleTest(t, mock)
+	const requestID = "7f6c1f0e-3a1b-4c2d-9e8f-0a1b2c3d4e5f"
+
+	_, err := client.Delete(context.Background(), "default", "oauth-client", DeleteOptions{RequestID: requestID})
+
+	require.NoError(t, err)
+	mock.mu.Lock()
+	defer mock.mu.Unlock()
+	assert.Equal(t, requestID, mock.del.GetRequestId())
+	assert.False(t, mock.del.GetAllowMissing())
 }
 
 func TestSecretDeleteRefusedWhileReferenced(t *testing.T) {

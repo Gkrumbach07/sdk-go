@@ -107,6 +107,8 @@ result, err := client.Secrets().Delete(ctx, "default", "shared-oauth-client")
 The gateway refuses to delete a secret while a provider refresh references it;
 inline the references first with `Providers().Refresh().InlineSecrets`, or
 point the refresh at other material. Pass `v1.DeleteOptions{AllowMissing: true}`
-to treat a missing secret as already deleted.
+to treat a missing secret as already deleted, and `RequestID` (a UUID) so a
+retried delete returns the original outcome instead of deleting a secret
+created under the same name in the meantime.
 
 See also: [Error Handling](../error-handling.md), [Testing](../testing.md)

@@ -25,4 +25,9 @@ type DeletionResult struct {
 // DeleteOptions configures the missing-target contract.
 type DeleteOptions struct {
 	AllowMissing bool
+	// RequestID optionally supplies a nonzero, hyphenated UUID for durable
+	// at-most-once admission. A retry with the same ID returns the original
+	// deletion's outcome instead of deleting a same-name replacement. Only
+	// Secrets().Delete forwards it today; other deletes ignore it.
+	RequestID string
 }
