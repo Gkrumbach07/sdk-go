@@ -343,6 +343,40 @@ func TestRefreshConfigure_MaterialSecrets(t *testing.T) {
 	assert.Equal(t, map[string]string{"client_secret": "oauth-client"}, req.GetMaterialSecrets())
 }
 
+func TestRefreshConfigure_MaterialSecretsKeyNotSecret(t *testing.T) {
+	mock := newMockRefreshServer()
+	client, cleanup := setupRefreshTest(t, mock)
+	defer cleanup()
+
+	result, err := client.Configure(context.Background(), "default", &RefreshConfig{
+		Provider:           "openai",
+		CredentialKey:      "api-key",
+		Strategy:           RefreshStrategyOAuth2ClientCredentials,
+		SecretMaterialKeys: []string{"client_secret"},
+		MaterialSecrets:    map[string]string{"client_secret": "oauth-client", "private_key": "pem", "assertion": "jwt"},
+	})
+
+	assert.Nil(t, result)
+	require.Error(t, err)
+	assert.True(t, IsInvalidArgument(err))
+	assert.Contains(t, err.Error(), "assertion, private_key")
+	mock.mu.Lock()
+	defer mock.mu.Unlock()
+	assert.Nil(t, mock.configureRequest, "nothing is sent to the gateway")
+}
+
+func TestRefreshConfigure_NilConfig(t *testing.T) {
+	mock := newMockRefreshServer()
+	client, cleanup := setupRefreshTest(t, mock)
+	defer cleanup()
+
+	result, err := client.Configure(context.Background(), "default", nil)
+
+	assert.Nil(t, result)
+	require.Error(t, err)
+	assert.True(t, IsInvalidArgument(err))
+}
+
 func TestRefreshConfigure_WithoutMaterialSecretsSendsNone(t *testing.T) {
 	mock := newMockRefreshServer()
 	client, cleanup := setupRefreshTest(t, mock)

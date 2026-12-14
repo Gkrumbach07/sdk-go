@@ -86,7 +86,8 @@ type RefreshConfig struct {
 	ExpiresAt          *time.Time
 	// MaterialSecrets supplies secret material from workspace secrets in the
 	// same workspace: each key is a material key and each value names a
-	// Secret. The gateway requires every key to also be listed in
-	// SecretMaterialKeys.
+	// Secret. Every key must also be listed in SecretMaterialKeys: Configure
+	// refuses one that is not with InvalidArgument before sending, as the
+	// gateway does.
 	MaterialSecrets map[string]string
 }
