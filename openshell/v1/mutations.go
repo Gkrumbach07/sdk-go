@@ -25,3 +25,10 @@ type DeleteOptions = types.DeleteOptions
 func allowMissing(opts []DeleteOptions) bool {
 	return len(opts) > 0 && opts[0].AllowMissing
 }
+
+func deleteRequestID(opts []DeleteOptions) string {
+	if len(opts) == 0 {
+		return ""
+	}
+	return opts[0].RequestID
+}

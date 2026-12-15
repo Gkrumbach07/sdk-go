@@ -8,7 +8,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"net"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	v1 "github.com/ai-openshell/sdk-go/openshell/v1"
@@ -142,4 +145,133 @@ func (c *fakeSecretClient) Update(_ context.Context, workspace, name string, upd
 	}
 	secret.ResourceVersion++
 	return c.store.Update(workspace, secret)
+}
+
+func (c *fakeSecretClient) Create(_ context.Context, workspace string, secret *types.SecretCreate) (*types.Secret, error) {
+	if c.closedFunc() {
+		return nil, &types.StatusError{Code: types.ErrorUnavailable, Message: "client is closed"}
+	}
+	if secret == nil {
+		return nil, &types.StatusError{Code: types.ErrorInvalidArgument, Message: "secret must not be nil"}
+	}
+	if secret.Name == "" {
+		return nil, &types.StatusError{Code: types.ErrorInvalidArgument, Message: "secret name is required"}
+	}
+	if secret.Value == "" {
+		return nil, &types.StatusError{Code: types.ErrorInvalidArgument, Message: "secret value must not be empty"}
+	}
+	var endpoints []string
+	if secret.RefreshUse != nil {
+		normalized, err := normalizeAllowedEndpoints(secret.RefreshUse.AllowedEndpoints)
+		if err != nil {
+			return nil, err
+		}
+		endpoints = normalized
+	}
+
+	now := time.Now().UTC()
+	stored := &types.Secret{
+		ID:              fmt.Sprintf("secret-%s-%s-%d", workspace, secret.Name, now.UnixNano()),
+		Name:            secret.Name,
+		CreatedAt:       now,
+		Labels:          copyStringMap(secret.Labels),
+		ResourceVersion: 1,
+		Workspace:       workspace,
+		Description:     secret.Description,
+		ValueUpdatedAt:  now,
+	}
+	if secret.RefreshUse != nil {
+		stored.RefreshUse = &types.SecretRefreshUse{AllowedEndpoints: endpoints}
+	}
+	return c.store.Create(workspace, stored)
+}
+
+func (c *fakeSecretClient) Get(_ context.Context, workspace, name string) (*types.Secret, error) {
+	if c.closedFunc() {
+		return nil, &types.StatusError{Code: types.ErrorUnavailable, Message: "client is closed"}
+	}
+	return c.store.Get(workspace, name)
+}
+
+// Delete removes a secret. Unlike the gateway, the fake does not track which
+// provider refreshes reference a secret, so it never refuses a delete.
+func (c *fakeSecretClient) Delete(_ context.Context, workspace, name string, opts ...v1.DeleteOptions) (*types.DeletionResult, error) {
+	if c.closedFunc() {
+		return nil, &types.StatusError{Code: types.ErrorUnavailable, Message: "client is closed"}
+	}
+	_, existed := c.store.DeleteAndGet(workspace, name)
+	return deletionResult(existed, "", opts)
+}
+
+const (
+	maxAllowedEndpoints = 16
+	maxEndpointLen      = 2048
+)
+
+// normalizeAllowedEndpoints applies the gateway's rules for a refresh-use
+// secret's token endpoints: 1 to 16 absolute URLs, https or http for a
+// loopback host, no user information, query or fragment. Like the gateway it
+// stores them with a lower-case scheme and host, no default port and a
+// non-empty path, deduplicated and sorted.
+func normalizeAllowedEndpoints(endpoints []string) ([]string, error) {
+	invalid := func(format string, args ...any) error {
+		return &types.StatusError{Code: types.ErrorInvalidArgument, Message: fmt.Sprintf(format, args...)}
+	}
+	if len(endpoints) == 0 {
+		return nil, invalid("refresh_use.allowed_endpoints must name at least one token endpoint; omit refresh_use for a reveal-only secret")
+	}
+	if len(endpoints) > maxAllowedEndpoints {
+		return nil, invalid("allowed_endpoints exceeds maximum entries (%d > %d)", len(endpoints), maxAllowedEndpoints)
+	}
+	normalized := make([]string, 0, len(endpoints))
+	for i, raw := range endpoints {
+		if len(raw) > maxEndpointLen {
+			return nil, invalid("allowed_endpoints entry exceeds maximum length (%d > %d)", len(raw), maxEndpointLen)
+		}
+		endpoint, reason := normalizeTokenEndpoint(raw)
+		if reason != "" {
+			return nil, invalid("allowed_endpoints[%d] %s", i, reason)
+		}
+		normalized = append(normalized, endpoint)
+	}
+	slices.Sort(normalized)
+	return slices.Compact(normalized), nil
+}
+
+func normalizeTokenEndpoint(raw string) (string, string) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !u.IsAbs() || u.Opaque != "" {
+		return "", "must be an absolute URL"
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", "must include a host"
+	}
+	scheme := strings.ToLower(u.Scheme)
+	loopback := host == "localhost" || host == "127.0.0.1" || host == "::1"
+	if scheme != "https" && (scheme != "http" || !loopback) {
+		return "", "must use https, or http for a loopback host"
+	}
+	if u.User != nil {
+		return "", "must not include user information"
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
+		return "", "must not include a query or fragment"
+	}
+	port := u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	hostport := host
+	if strings.Contains(host, ":") {
+		hostport = "[" + host + "]"
+	}
+	if port != "" {
+		hostport = net.JoinHostPort(host, port)
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	return scheme + "://" + hostport + path, ""
 }
